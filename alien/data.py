@@ -24,20 +24,43 @@ def find_codon_length(lines: list[str]) -> int:
     You may assume that every line is a whole number of codons and starts with a codon, that codons all have the
     same length (at most 10 letters), that the codons in use are at most a tenth of all the strings of that length
     that the alphabet allows, and that the corpus holds at least a few thousand codons."""
-    raise NotImplementedError
+
+    for k in range(1,11):
+        if all([len(line)%k==0 for line in lines]):
+            vocab = set()
+            n_codons = 0
+            for line in lines:
+                for i in range(0,len(line),k):
+                    vocab.add(line[i:i+k])
+                    n_codons+=1
+            alphabet_size = len(set("".join(lines)))
+            if len(vocab)<=alphabet_size**k/10 and n_codons>=2000:
+                return k
+    raise Exception("No codon value satisfing all conditions")
 
 
 def split_into_codons(line: str, codon_length: int) -> list[str]:
     """The codons of one line, in order."""
-    raise NotImplementedError
+
+    return [line[i:i+codon_length] for i in range(0,len(line),codon_length)]
 
 
 def build_vocabulary(lines: list[str], codon_length: int) -> list[str]:
     """All the distinct codons that appear in the lines, sorted in alphabetical order."""
-    raise NotImplementedError
+    vocab = set()
+    for line in lines:
+        for codon in split_into_codons(line, codon_length):
+            vocab.add(codon)
+    return sorted(list(vocab))
 
 
 def encode(lines: list[str], vocabulary: list[str], codon_length: int) -> torch.Tensor:
     """A tensor of token ids of shape (number of lines, codons per line), dtype torch.long. All lines have the
     same length. The token id of a codon is its index in `vocabulary`."""
-    raise NotImplementedError
+
+    codon_2_id = {word:index for index, word in enumerate(vocabulary)}
+    encoded = [[codon_2_id[codon] for codon in split_into_codons(line, codon_length)] for line in lines]
+    tensor = torch.tensor(encoded, dtype=torch.long)
+    return tensor
+
+
