@@ -30,7 +30,9 @@ class ModelConfig:
 
 def rmsnorm(x: torch.Tensor, weight: torch.Tensor, eps: float = 1e-5) -> torch.Tensor:
     """RMSNorm over the last dimension: x / sqrt(mean(x^2) + eps) * weight."""
-    raise NotImplementedError
+    # dim x = (B, H, T, d_head)
+    x_squared = x**2
+    return x/torch.sqrt(x_squared.mean(dim=-1) + eps).unsqueeze(-1) * weight
 
 
 def rope(x: torch.Tensor, base: float = 10000.0) -> torch.Tensor:
@@ -41,7 +43,17 @@ def rope(x: torch.Tensor, base: float = 10000.0) -> torch.Tensor:
         y[2i]   = x[2i] cos(t theta_i) - x[2i+1] sin(t theta_i)
         y[2i+1] = x[2i] sin(t theta_i) + x[2i+1] cos(t theta_i)
     """
-    raise NotImplementedError
+    T, head_dim = x.shape[-2:]
+    pairs = torch.arange(0,head_dim/2)
+    positions = torch.arange(T)
+
+    theta_i = base **(-2*pairs/head_dim)
+            # (..., T, head_dim//2)     
+    y_even = x[...,0::2] * torch.cos(positions.unsqueeze(-1)*theta_i) - x[...,1::2] * torch.sin(positions.unsqueeze(-1)*theta_i)
+    y_odd = x[...,0::2] * torch.sin(positions.unsqueeze(-1)*theta_i) + x[...,1::2] * torch.cos(positions.unsqueeze(-1)*theta_i)
+
+    y = torch.stack([y_even, y_odd], dim=-1)
+    return y.flatten(-2)
 
 
 def causal_attention(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, window: int = 0):
@@ -50,7 +62,19 @@ def causal_attention(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, window: 
     Position i attends to the positions j <= i, and, if window > 0, only to those with j > i - window (itself and
     the window - 1 previous positions). Scores are divided by sqrt(head_dim).
     Returns the output, of shape (..., T, head_dim), and the attention weights, of shape (..., T, T)."""
-    raise NotImplementedError
+    T, head_dim = k.shape[-2:]
+    scores = q @ k.transpose(-1,-2) / head_dim**0.5
+    mask = torch.triu(torch.ones(T,T, dtype=bool, device=q.device), diagonal=1)
+    if window>0:
+        window_mask = torch.tril(torch.ones(T,T, dtype=bool, device=q.device), diagonal=-window)
+        mask = mask | window_mask
+    masked_scores = torch.masked_fill(scores, mask, -torch.inf)
+
+    weights = torch.softmax(masked_scores, dim=-1)
+    values = weights @ v
+    return values, weights
+
+
 
 
 class RMSNorm(nn.Module):
@@ -79,8 +103,21 @@ class Attention(nn.Module):
 
     def forward(self, x: torch.Tensor, window: int = 0) -> torch.Tensor:
         """x: (batch, T, d_model) -> (batch, T, d_model)."""
-        raise NotImplementedError
+        B, T, d_model = x.shape
+        # self.q(x) shape = (B, T, d_model)
+        #                   (B, T, n_heads, head_dim)
+        #                   (B, n_heads, T, head_dim)
+        Q = self.q(x).reshape(B, T, self.n_heads, -1).transpose(1,2)
+        K = self.k(x).reshape(B, T, self.n_heads, -1).transpose(1,2)
+        V = self.v(x).reshape(B, T, self.n_heads, -1).transpose(1,2)
 
+        Q = rope(Q, self.rope_base)
+        K = rope(K, self.rope_base)
+
+        values, self.weights = causal_attention(Q, K, V, window)
+        # (B, n_heads, T, head_dim)
+        values = values.transpose(1,2).reshape(B,T,d_model)
+        return self.out(values)
 
 class MLP(nn.Module):
     def __init__(self, cfg: ModelConfig):
@@ -90,8 +127,8 @@ class MLP(nn.Module):
 
     def forward(self, x):
         """down(relu(up(x)))."""
-        raise NotImplementedError
-
+        x = self.down(torch.relu(self.up(x)))
+        return x
 
 class Block(nn.Module):
     def __init__(self, cfg: ModelConfig):
@@ -103,7 +140,9 @@ class Block(nn.Module):
 
     def forward(self, x, window: int = 0):
         """x + attn(norm1(x)), then x + mlp(norm2(x))."""
-        raise NotImplementedError
+        x = x + self.attn(self.norm1(x), window)
+        x = x + self.mlp(self.norm2(x))
+        return x
 
 
 class TransformerLM(nn.Module):
@@ -124,8 +163,14 @@ class TransformerLM(nn.Module):
 
         attn_window overrides the window of the config for this call only (None: use cfg.attn_window). This is
         how you cut the attention of a trained model to the last w codons."""
-        raise NotImplementedError
-
-
+        x = self.embed(idx)   # (B, T, d_model)
+        if attn_window is None:
+            attn_window = self.cfg.attn_window
+    
+        for block in self.blocks:
+            x = block(x, attn_window)   # (B, T, d_model)
+        result = self.unembed(self.norm(x))   # (B, T, vocab_size)
+        return result
+    
 def count_parameters(model: nn.Module) -> int:
     return sum(p.numel() for p in model.parameters())
