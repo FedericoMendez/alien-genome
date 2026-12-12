@@ -19,9 +19,9 @@ import torch.nn as nn
 
 @dataclass
 class ModelConfig:
-    vocab_size: int = 0  # the number of codons: set it from your vocabulary
+    vocab_size: int = 122  # the number of codons: set it from your vocabulary
     d_model: int = 128
-    n_layers: int = 1
+    n_layers: int = 4
     n_heads: int = 4
     d_mlp: int = 512
     attn_window: int = 0  # 0: each codon attends to itself and all previous codons; w > 0: to itself and the w - 1 previous ones
@@ -44,8 +44,8 @@ def rope(x: torch.Tensor, base: float = 10000.0) -> torch.Tensor:
         y[2i+1] = x[2i] sin(t theta_i) + x[2i+1] cos(t theta_i)
     """
     T, head_dim = x.shape[-2:]
-    pairs = torch.arange(0,head_dim/2)
-    positions = torch.arange(T)
+    pairs = torch.arange(0,head_dim/2, device=x.device)
+    positions = torch.arange(T, device=x.device)
 
     theta_i = base **(-2*pairs/head_dim)
             # (..., T, head_dim//2)     

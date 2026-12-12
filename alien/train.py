@@ -56,5 +56,130 @@ def amino_acid_accuracy(logits: torch.Tensor, targets: torch.Tensor, amino_acid_
     accuracy = torch.mean((predictions==amino_acid_gt).float())
     return accuracy
 
+@torch.no_grad()
+def evaluate(model:TransformerLM, data:torch.tensor, batch_size:int, device:torch.device):
+    
+    model.eval()
+
+    total_loss = 0
+    total_correct = 0
+    total_tokens = 0
+
+    for batch in data.split(batch_size):
+        batch = batch.to(device)
+        x = batch[:,:-1]
+        y = batch[:,1:]
+        logits = model(x)
+        # let's eliminate the prediction of the second token 
+        logits = logits[:,1:]
+        y = y[:,1:]
+
+        preds = logits.argmax(dim=-1)
+        n_tokens = preds.numel()
+        total_tokens += n_tokens
+
+        loss = cross_entropy(logits.flatten(0,1), y.flatten())
+        total_loss += loss * n_tokens
+
+        correct = (preds == y).sum().item()
+        total_correct += correct
+
+    return total_loss/total_tokens, total_correct/total_tokens
+
+
 # Write your training script here (see Part 3 of the handout).
-    if __name__ == "__main__":
+if __name__ == "__main__":
+    # DATA
+    train = load_split("train")
+    valid = load_split("valid")
+    codon_length = find_codon_length(train)
+    vocab = build_vocabulary(train, codon_length)   # I suppose valid has the same vocabulary
+    train_token_ids = encode(train, vocab, codon_length)
+    valid_token_ids = encode(valid, vocab, codon_length)
+
+    print("Codon length:", codon_length)
+    print("Vocabulary size:", len(vocab))
+
+    print("Train shape:", train_token_ids.shape)
+    print("Valid shape:", valid_token_ids.shape)
+
+    print("Train example:", train_token_ids[0])
+    print("Valid example:", valid_token_ids[0])
+
+    print("Unique train tokens:", train_token_ids.unique().numel())
+    print("Unique valid tokens:", valid_token_ids.unique().numel())
+
+    # MODEL
+    model = TransformerLM(ModelConfig)
+    assert count_parameters(model) <= 1_000_000
+
+    # PARAMS
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--lr", type=float, default=1e-4)
+    parser.add_argument("--steps", type=int, default=100_000)
+    parser.add_argument("--batch_size", type=int, default=256)
+    parser.add_argument("--weight_decay", type=float, default=0.01)
+
+    args = parser.parse_args()
+
+    # GENERATOR AND SEED
+    generator = torch.Generator().manual_seed(42)
+
+    # OPTIMIZER AND SCHEDULER
+    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.steps, eta_min=args.lr*0.1)
+
+    # TRAINING LOOP
+    if torch.cuda.is_available():
+        device = torch.device("cuda")
+    elif torch.backends.mps.is_available():
+        device = torch.device("mps")
+    else:
+        device = torch.device("cpu")
+
+    # for debugging
+    #device = torch.device("cpu")
+    
+    print(device)
+
+    model.to(device)
+    model.train()
+
+    indices = torch.randperm(
+        len(train_token_ids), generator=generator
+    )[:3000]
+    train_eval_token_ids = train_token_ids[indices]
+
+    for step in range(1,args.steps+1):
+        x, y = get_batch(train_token_ids, args.batch_size, generator=generator)
+        x, y = x.to(device), y.to(device)
+
+        optimizer.zero_grad()
+        logits = model(x)
+
+        loss = cross_entropy(logits.flatten(0,1), y.flatten())
+        loss.backward()
+
+        optimizer.step()
+        scheduler.step()
+
+        if step % 100 == 0:
+            train_loss, train_acc = evaluate(
+                model, train_eval_token_ids, args.batch_size, device
+            )
+
+            val_loss, val_acc = evaluate(
+                model, valid_token_ids, args.batch_size, device
+            )
+
+            print(
+                f"Step {step} | "
+                f"Train loss: {train_loss:.4f} | "
+                f"Train acc: {train_acc:.2%} | "
+                f"Valid loss: {val_loss:.4f} | "
+                f"Valid acc: {val_acc:.2%}"
+            )
+
+            model.train()
+
+
