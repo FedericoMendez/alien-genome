@@ -97,28 +97,40 @@ if __name__ == "__main__":
     train_token_ids = encode(train, vocab, codon_length)
     valid_token_ids = encode(valid, vocab, codon_length)
 
-    print("Codon length:", codon_length)
-    print("Vocabulary size:", len(vocab))
-
-    print("Train shape:", train_token_ids.shape)
-    print("Valid shape:", valid_token_ids.shape)
-
-    print("Train example:", train_token_ids[0])
-    print("Valid example:", valid_token_ids[0])
-
-    print("Unique train tokens:", train_token_ids.unique().numel())
-    print("Unique valid tokens:", valid_token_ids.unique().numel())
+    cfg = ModelConfig(vocab_size=len(vocab))
+    model = TransformerLM(cfg)
 
     # MODEL
-    model = TransformerLM(ModelConfig)
+    model = TransformerLM(cfg)
     assert count_parameters(model) <= 1_000_000
+
+    V = len(vocab)
+
+    train_pairs = (
+        train_token_ids[:, :-2] * V
+        + train_token_ids[:, 1:-1]
+    )
+
+    valid_pairs = (
+        valid_token_ids[:, :-2] * V
+        + valid_token_ids[:, 1:-1]
+    )
+
+    seen = torch.isin(
+        valid_pairs.flatten(),
+        train_pairs.unique()
+    )
+
+    print("Train unique pairs:", train_pairs.unique().numel())
+    print("Valid unique pairs:", valid_pairs.unique().numel())
+    print("Context overlap:", seen.float().mean().item())
 
     # PARAMS
     parser = argparse.ArgumentParser()
-    parser.add_argument("--lr", type=float, default=1e-4)
-    parser.add_argument("--steps", type=int, default=100_000)
+    parser.add_argument("--lr", type=float, default=1e-3)
+    parser.add_argument("--steps", type=int, default=1000)
     parser.add_argument("--batch_size", type=int, default=256)
-    parser.add_argument("--weight_decay", type=float, default=0.01)
+    parser.add_argument("--weight_decay", type=float, default=1)
 
     args = parser.parse_args()
 
@@ -136,6 +148,8 @@ if __name__ == "__main__":
         device = torch.device("mps")
     else:
         device = torch.device("cpu")
+
+    best_val_loss = float("inf")
 
     # for debugging
     #device = torch.device("cpu")
@@ -156,6 +170,9 @@ if __name__ == "__main__":
 
         optimizer.zero_grad()
         logits = model(x)
+        # let's eliminate the prediction of the second token 
+        logits = logits[:,1:]
+        y = y[:,1:]
 
         loss = cross_entropy(logits.flatten(0,1), y.flatten())
         loss.backward()
@@ -163,7 +180,7 @@ if __name__ == "__main__":
         optimizer.step()
         scheduler.step()
 
-        if step % 100 == 0:
+        if step % 100 == 0 or (step<300 and step%25==0):
             train_loss, train_acc = evaluate(
                 model, train_eval_token_ids, args.batch_size, device
             )
@@ -179,6 +196,13 @@ if __name__ == "__main__":
                 f"Valid loss: {val_loss:.4f} | "
                 f"Valid acc: {val_acc:.2%}"
             )
+
+            if val_loss < best_val_loss:
+                best_val_loss = val_loss
+
+                save_checkpoint(
+                    model, "checkpoints/best", step, vocab
+                )
 
             model.train()
 
