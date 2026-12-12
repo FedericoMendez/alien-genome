@@ -104,31 +104,10 @@ if __name__ == "__main__":
     model = TransformerLM(cfg)
     assert count_parameters(model) <= 1_000_000
 
-    V = len(vocab)
-
-    train_pairs = (
-        train_token_ids[:, :-2] * V
-        + train_token_ids[:, 1:-1]
-    )
-
-    valid_pairs = (
-        valid_token_ids[:, :-2] * V
-        + valid_token_ids[:, 1:-1]
-    )
-
-    seen = torch.isin(
-        valid_pairs.flatten(),
-        train_pairs.unique()
-    )
-
-    print("Train unique pairs:", train_pairs.unique().numel())
-    print("Valid unique pairs:", valid_pairs.unique().numel())
-    print("Context overlap:", seen.float().mean().item())
-
     # PARAMS
     parser = argparse.ArgumentParser()
-    parser.add_argument("--lr", type=float, default=1e-3)
-    parser.add_argument("--steps", type=int, default=1000)
+    parser.add_argument("--lr", type=float, default=5e-3)
+    parser.add_argument("--steps", type=int, default=2000)
     parser.add_argument("--batch_size", type=int, default=256)
     parser.add_argument("--weight_decay", type=float, default=1)
 
@@ -161,7 +140,7 @@ if __name__ == "__main__":
 
     indices = torch.randperm(
         len(train_token_ids), generator=generator
-    )[:3000]
+    )[:10_000]
     train_eval_token_ids = train_token_ids[indices]
 
     for step in range(1,args.steps+1):
