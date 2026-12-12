@@ -48,8 +48,7 @@ def amino_acid_accuracy(logits: torch.Tensor, targets: torch.Tensor, amino_acid_
     probs = torch.softmax(logits, dim=-1)
     A = amino_acid_of.max().item() + 1
     N = len(targets)
-    amino_acid_probs = torch.zeros(N, A)
-
+    amino_acid_probs = torch.zeros(N, A, device=logits.device)
     index = amino_acid_of.unsqueeze(0).expand(N,-1)
     amino_acid_probs.scatter_add_(1, index, probs)
     predictions = amino_acid_probs.argmax(dim=-1)
@@ -137,7 +136,7 @@ if __name__ == "__main__":
         synonyms = answers["synonyms"]
 
         codon_to_id = {codon: i for i, codon in enumerate(vocab)}
-        amino_acid_of = torch.full((len(vocab),), -1, dtype=torch.int)
+        amino_acid_of = torch.full((len(vocab),), -1, dtype=torch.int, device=device)
 
         for aa_id, (codon1, codon2) in enumerate(synonyms):
             amino_acid_of[codon_to_id[codon1]] = aa_id
@@ -163,17 +162,19 @@ if __name__ == "__main__":
 
         loss = cross_entropy(logits.flatten(0,1), y.flatten())
         loss.backward()
-
+        grad_norm = torch.nn.utils.clip_grad_norm_(
+            model.parameters(), max_norm=1.0
+        )
         optimizer.step()
         scheduler.step()
 
         if step % 100 == 0 or (step<300 and step%25==0):
             train_loss, train_acc = evaluate(
-                model, train_eval_token_ids, args.batch_size, device
+                model, train_eval_token_ids, device, amino_acid_of
             )
 
             val_loss, val_acc = evaluate(
-                model, valid_token_ids, args.batch_size, device
+                model, valid_token_ids, device, amino_acid_of
             )
 
             print(
