@@ -155,7 +155,7 @@ if __name__ == "__main__":
         x, y = x.to(device), y.to(device)
 
         optimizer.zero_grad()
-        logits = model(x)
+        logits = model(x, cfg.attn_window)
         # let's eliminate the prediction of the second token 
         logits = logits[:,1:]
         y = y[:,1:]
@@ -170,11 +170,11 @@ if __name__ == "__main__":
 
         if step % 100 == 0 or (step<300 and step%25==0):
             train_loss, train_acc = evaluate(
-                model, train_eval_token_ids, device, amino_acid_of
+                model, train_eval_token_ids, device, amino_acid_of, cfg.attn_window
             )
 
             val_loss, val_acc = evaluate(
-                model, valid_token_ids, device, amino_acid_of
+                model, valid_token_ids, device, amino_acid_of, cfg.attn_window
             )
 
             print(

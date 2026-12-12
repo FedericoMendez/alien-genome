@@ -20,12 +20,20 @@ import torch.nn as nn
 @dataclass
 class ModelConfig:
     vocab_size: int = 122  # the number of codons: set it from your vocabulary
-    d_model: int = 128
-    n_layers: int = 4
+    d_model: int = 16
+    n_layers: int = 1
     n_heads: int = 4
     d_mlp: int = 512
-    attn_window: int = 0  # 0: each codon attends to itself and all previous codons; w > 0: to itself and the w - 1 previous ones
+    attn_window: int = 2  # 0: each codon attends to itself and all previous codons; w > 0: to itself and the w - 1 previous ones
     rope_base: float = 10000.0
+# class ModelConfig:
+#     vocab_size: int = 122  # the number of codons: set it from your vocabulary
+#     d_model: int = 128
+#     n_layers: int = 4
+#     n_heads: int = 4
+#     d_mlp: int = 512
+#     attn_window: int = 0  # 0: each codon attends to itself and all previous codons; w > 0: to itself and the w - 1 previous ones
+#     rope_base: float = 10000.0
 
 
 def rmsnorm(x: torch.Tensor, weight: torch.Tensor, eps: float = 1e-5) -> torch.Tensor:
