@@ -60,7 +60,8 @@ def evaluate(
     model: TransformerLM,
     data: torch.Tensor,
     device: torch.device,
-    amino_acid_of: torch.Tensor
+    amino_acid_of: torch.Tensor,
+    attn_window:int =0
 ):
     model.eval()
 
@@ -70,7 +71,7 @@ def evaluate(
     x = data[:, :-1]
     y = data[:, 1:]
 
-    logits = model(x)
+    logits = model(x, attn_window)
 
     # let's eliminate the prediction of the second token 
     logits = logits[:, 1:].flatten(0, 1)
@@ -80,6 +81,22 @@ def evaluate(
     accuracy = amino_acid_accuracy(logits, y, amino_acid_of)
 
     return loss, float(accuracy)
+
+def get_aminoacid_of(vocab:torch.Tensor, device:torch.device):
+    with open("answers.json", "r") as f:
+        answers = json.load(f)
+        synonyms = answers["synonyms"]
+
+        codon_to_id = {codon: i for i, codon in enumerate(vocab)}
+        amino_acid_of = torch.full((len(vocab),), -1, dtype=torch.long, device=device)
+
+        for aa_id, (codon1, codon2) in enumerate(synonyms):
+            amino_acid_of[codon_to_id[codon1]] = aa_id
+            amino_acid_of[codon_to_id[codon2]] = aa_id
+
+    assert (amino_acid_of >= 0).all()
+    assert amino_acid_of.unique().numel() == 61
+    return amino_acid_of
 
 
 # Write your training script here (see Part 3 of the handout).
@@ -126,19 +143,7 @@ if __name__ == "__main__":
     model.train()
 
     #let's construct aminoacid_of
-    with open("answers.json", "r") as f:
-        answers = json.load(f)
-        synonyms = answers["synonyms"]
-
-        codon_to_id = {codon: i for i, codon in enumerate(vocab)}
-        amino_acid_of = torch.full((len(vocab),), -1, dtype=torch.int, device=device)
-
-        for aa_id, (codon1, codon2) in enumerate(synonyms):
-            amino_acid_of[codon_to_id[codon1]] = aa_id
-            amino_acid_of[codon_to_id[codon2]] = aa_id
-
-    assert (amino_acid_of >= 0).all()
-    assert amino_acid_of.unique().numel() == 61
+    amino_acid_of = get_aminoacid_of(vocab, device)
 
     indices = torch.randperm(
         len(train_token_ids), generator=generator
