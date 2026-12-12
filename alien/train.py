@@ -57,34 +57,30 @@ def amino_acid_accuracy(logits: torch.Tensor, targets: torch.Tensor, amino_acid_
     return accuracy
 
 @torch.no_grad()
-def evaluate(model:TransformerLM, data:torch.tensor, batch_size:int, device:torch.device):
-    
+def evaluate(
+    model: TransformerLM,
+    data: torch.Tensor,
+    device: torch.device,
+    amino_acid_of: torch.Tensor
+):
     model.eval()
 
-    total_loss = 0
-    total_correct = 0
-    total_tokens = 0
+    data = data.to(device)
+    amino_acid_of = amino_acid_of.to(device)
 
-    for batch in data.split(batch_size):
-        batch = batch.to(device)
-        x = batch[:,:-1]
-        y = batch[:,1:]
-        logits = model(x)
-        # let's eliminate the prediction of the second token 
-        logits = logits[:,1:]
-        y = y[:,1:]
+    x = data[:, :-1]
+    y = data[:, 1:]
 
-        preds = logits.argmax(dim=-1)
-        n_tokens = preds.numel()
-        total_tokens += n_tokens
+    logits = model(x)
 
-        loss = cross_entropy(logits.flatten(0,1), y.flatten())
-        total_loss += loss * n_tokens
+    # let's eliminate the prediction of the second token 
+    logits = logits[:, 1:].flatten(0, 1)
+    y = y[:, 1:].flatten()
 
-        correct = (preds == y).sum().item()
-        total_correct += correct
+    loss = cross_entropy(logits, y).item()
+    accuracy = amino_acid_accuracy(logits, y, amino_acid_of)
 
-    return total_loss/total_tokens, total_correct/total_tokens
+    return loss, float(accuracy)
 
 
 # Write your training script here (see Part 3 of the handout).
@@ -129,14 +125,26 @@ if __name__ == "__main__":
         device = torch.device("cpu")
 
     best_val_loss = float("inf")
-
-    # for debugging
-    #device = torch.device("cpu")
     
     print(device)
 
     model.to(device)
     model.train()
+
+    #let's construct aminoacid_of
+    with open("answers.json", "r") as f:
+        answers = json.load(f)
+        synonyms = answers["synonyms"]
+
+        codon_to_id = {codon: i for i, codon in enumerate(vocab)}
+        amino_acid_of = torch.full((len(vocab),), -1, dtype=torch.int)
+
+        for aa_id, (codon1, codon2) in enumerate(synonyms):
+            amino_acid_of[codon_to_id[codon1]] = aa_id
+            amino_acid_of[codon_to_id[codon2]] = aa_id
+
+    assert (amino_acid_of >= 0).all()
+    assert amino_acid_of.unique().numel() == 61
 
     indices = torch.randperm(
         len(train_token_ids), generator=generator

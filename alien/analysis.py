@@ -13,7 +13,7 @@ def find_synonyms(vectors: np.ndarray) -> list[tuple[int, int]]:
     sorted list of pairs (i, j) with i < j such that j is the most similar row to i and i is the most similar row
     to j (a row is never compared with itself)."""
     centered = vectors - vectors.mean(axis=0, keepdims=True)
-    normalized = centered / np.linalg.norm(centered, axis=1, keepdims=True)
+    normalized = centered / np.maximum(np.linalg.norm(centered, axis=1, keepdims=True), 1e-6)
     similarities = normalized @ normalized.T
     np.fill_diagonal(similarities, -np.inf)
     n = similarities.shape[0]
