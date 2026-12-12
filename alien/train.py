@@ -93,11 +93,17 @@ if __name__ == "__main__":
     valid_token_ids = encode(valid, vocab, codon_length)
 
     cfg = ModelConfig(vocab_size=len(vocab))
-    model = TransformerLM(cfg)
 
     # MODEL
     model = TransformerLM(cfg)
     assert count_parameters(model) <= 1_000_000
+    if torch.cuda.is_available():
+        device = torch.device("cuda")
+    elif torch.backends.mps.is_available():
+        device = torch.device("mps")
+    else:
+        device = torch.device("cpu")
+    model.to(device)
 
     # PARAMS
     parser = argparse.ArgumentParser()
@@ -116,18 +122,7 @@ if __name__ == "__main__":
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.steps, eta_min=args.lr*0.1)
 
     # TRAINING LOOP
-    if torch.cuda.is_available():
-        device = torch.device("cuda")
-    elif torch.backends.mps.is_available():
-        device = torch.device("mps")
-    else:
-        device = torch.device("cpu")
-
     best_val_loss = float("inf")
-    
-    print(device)
-
-    model.to(device)
     model.train()
 
     #let's construct aminoacid_of
