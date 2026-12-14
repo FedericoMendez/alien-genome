@@ -33,11 +33,30 @@ def fourier_energy(rows: np.ndarray) -> np.ndarray:
     Subtract the mean row, then compute F[k] = sum_x rows[x] exp(-2 i pi k x / p), a vector of d complex numbers.
     The energy of frequency k is |F[k]|^2 + |F[p-k]|^2, summed over the d dimensions (k and p - k describe the
     same circle). Returns the (p-1)/2 energies divided by their sum."""
-    raise NotImplementedError
+    rows = rows - rows.mean(axis=0)
+    F = np.fft.rfft(rows, axis=0)
+    energy = 2 * np.sum(np.abs(F[1:])**2, axis=1)
+
+    return energy / energy.sum()
 
 
 def find_rule(sequences: np.ndarray, p: int) -> tuple[int, int, int]:
     """The coefficients (a, b, c), each in 0 .. p-1, of the rule x_t = (a x_{t-1} + b x_{t-2} + c) mod p that every
     sequence follows. sequences has shape (n, T) and holds integers mod p. You may assume that the rule exists and
     is unique."""
-    raise NotImplementedError
+    M = np.column_stack([
+        sequences[:, 1:-1].ravel(),
+        sequences[:, :-2].ravel(),
+        np.ones(sequences[:, 2:].size, dtype=int),
+        sequences[:, 2:].ravel()
+    ]) % p
+
+    for j in range(3):
+        i = j + np.flatnonzero(M[j:, j])[0]
+        M[[j, i]] = M[[i, j]]
+        M[j] = M[j] * pow(int(M[j, j]), -1, p) % p
+        factors = M[:, j].copy()
+        factors[j] = 0
+        M = (M - factors[:, None] * M[j]) % p
+
+    return tuple(map(int, M[:3, -1]))
