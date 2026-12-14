@@ -255,8 +255,8 @@
     }
   },
   "focused": {
-    "memorization_step": null,
-    "generalization_step": null,
+    "memorization_step": 1200,
+    "generalization_step": 3000,
     "key_frequencies": []
   },
   "p": null,

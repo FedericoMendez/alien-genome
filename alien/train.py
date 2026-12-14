@@ -99,6 +99,19 @@ def get_aminoacid_of(vocab:torch.Tensor, device:torch.device):
     return amino_acid_of
 
 
+def lr_lambda(step):
+    if step < 2000:
+        return 0.2
+
+    elif step < 2500:
+        return 0.2 + 0.8 * (step - 2000) / 500
+
+    elif step < 4500:
+        return 1.0 - 0.4 * (step - 2500) / 2000
+
+    else:
+        return 0.5
+
 # Write your training script here (see Part 3 of the handout).
 if __name__ == "__main__":
     # DATA
@@ -136,7 +149,8 @@ if __name__ == "__main__":
 
     # OPTIMIZER AND SCHEDULER
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.steps, eta_min=args.lr*0.1)
+    #scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.steps, eta_min=args.lr*0.1)
+    scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lr_lambda)
 
     # TRAINING LOOP
     best_val_loss = float("inf")
@@ -167,7 +181,7 @@ if __name__ == "__main__":
         )
         optimizer.step()
         scheduler.step()
-
+        loaded = False
         if step % 100 == 0 or (step<300 and step%25==0):
             train_loss, train_acc = evaluate(
                 model, train_eval_token_ids, device, amino_acid_of, cfg.attn_window
@@ -190,6 +204,11 @@ if __name__ == "__main__":
 
                 save_checkpoint(
                     model, "checkpoints/best", step, vocab
+                )
+
+            if train_acc > 0.995 and val_acc < 0.03 and not loaded:
+                save_checkpoint(
+                    model, "checkpoints/focused_memorized_iter/", step, vocab
                 )
 
             model.train()
